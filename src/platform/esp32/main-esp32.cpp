@@ -95,6 +95,9 @@ static bool isPaxcounterActiveForBoot()
 
 static bool shouldReleaseBluetoothMemory()
 {
+#ifdef CARHUB
+    return false; // the CarHub module uses BLE as a central
+#endif
     // Paxcounter disables the Meshtastic BLE service, but libpax still needs the
     // ESP32 BLE controller memory for scanning.
     if (isPaxcounterActiveForBoot()) {
@@ -122,6 +125,10 @@ static const char *getBluetoothReleaseReason()
 #if !defined(CONFIG_IDF_TARGET_ESP32S2) && !MESHTASTIC_EXCLUDE_BLUETOOTH
 void setBluetoothEnable(bool enable)
 {
+#ifdef CARHUB
+    // No phone link on the car node: the CarHub module owns BLE (both at once abort NimBLE)
+    return;
+#endif
     if (enable && bluetoothMemoryReleased) {
         if (!shouldReleaseBluetoothMemory() && !bluetoothMemoryReleaseWarned) {
             bluetoothMemoryReleaseWarned = true;
