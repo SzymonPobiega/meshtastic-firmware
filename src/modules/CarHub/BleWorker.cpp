@@ -21,7 +21,7 @@ static const uint32_t GYRO_INTERVAL_MS = 10 * 60 * 1000; // the WT901 runs on it
 static const uint32_t TPMS_INTERVAL_MS = 60 * 60 * 1000;
 static const uint32_t TPMS_SCAN_S = 180;               // parked sensors advertise rarely
 static const uint32_t FIRST_READ_DELAY_MS = 20 * 1000; // lets running connectors be heard first
-static const uint32_t CONNECT_TIMEOUT_MS = 5000;
+static const uint32_t CONNECT_TIMEOUT_MS = 5000; // ignored by the NimBLE BLEClient: it always waits 30 s
 static const uint32_t REPLY_TIMEOUT_MS = 1500;
 
 static portMUX_TYPE statsMux = portMUX_INITIALIZER_UNLOCKED;
@@ -61,15 +61,27 @@ static bool connectTo(const char *mac, uint8_t type)
     return client->connect(addr, type, CONNECT_TIMEOUT_MS) && client->isConnected();
 }
 
-// Drops the connection and waits until the sensor is really free for its connector
-static void release()
+// Drops the connection and waits until the sensor is really free for its connector.
+// Asks NimBLE rather than the client: when the link comes up but connect() still times out
+// (the MTU exchange never finishes), the client keeps the link while isConnected() says false,
+// so client->disconnect() does nothing. The sensor then stays taken by us, stops advertising
+// and its connector can't reach it until it is power-cycled.
+static void release(const char *mac, uint8_t type)
 {
-    if (client && client->isConnected()) {
+    BLEAddress addr(String(mac), type);
+    ble_addr_t peer;
+    memcpy(peer.val, addr.getNative(), 6);
+    peer.type = type;
+    ble_gap_conn_desc desc;
+    if (ble_gap_conn_find_by_addr(&peer, &desc) != 0)
+        return;
+    if (client && client->isConnected())
         client->disconnect();
-        uint32_t start = millis();
-        while (client->isConnected() && millis() - start < 2000)
-            delay(20);
-    }
+    else
+        ble_gap_terminate(desc.conn_handle, BLE_ERR_REM_USER_CONN_TERM);
+    uint32_t start = millis();
+    while (ble_gap_conn_find_by_addr(&peer, &desc) == 0 && millis() - start < 2000)
+        delay(20);
 }
 
 // ---------- JBD BMS (frames as in BmsConnector) ----------
@@ -127,7 +139,7 @@ static void readBms()
     if (!connectTo(CarHubVehicle::BMS_BLE_MAC, BLE_ADDR_PUBLIC)) {
         count(st.bmsFailures);
         setError("BMS: no connection");
-        release();
+        release(CarHubVehicle::BMS_BLE_MAC, BLE_ADDR_PUBLIC);
         return;
     }
     BLERemoteService *svc = client->getService(BLEUUID("0000ff00-0000-1000-8000-00805f9b34fb"));
@@ -145,7 +157,7 @@ static void readBms()
         }
         ok = bmsGot;
     }
-    release();
+    release(CarHubVehicle::BMS_BLE_MAC, BLE_ADDR_PUBLIC);
 
     if (!ok) {
         count(st.bmsFailures);
@@ -192,7 +204,7 @@ static void readGyro()
     if (!connectTo(CarHubVehicle::GYRO_BLE_MAC, BLE_ADDR_RANDOM)) {
         count(st.gyroFailures);
         setError("Gyro: no connection");
-        release();
+        release(CarHubVehicle::GYRO_BLE_MAC, BLE_ADDR_RANDOM);
         return;
     }
     // WitMotion's base UUID is ...-00805f9a34fb, not the Bluetooth one
@@ -205,7 +217,7 @@ static void readGyro()
         notify->registerForNotify(onGyroNotify);
         ok = waitFor(gyroGot, 3000);
     }
-    release();
+    release(CarHubVehicle::GYRO_BLE_MAC, BLE_ADDR_RANDOM);
 
     if (!ok) {
         count(st.gyroFailures);
