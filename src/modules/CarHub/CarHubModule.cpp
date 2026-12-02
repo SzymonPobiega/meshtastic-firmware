@@ -253,6 +253,146 @@ static void hubReport(Text &t, const State &s, uint32_t now, bool bleUp, bool es
         t.add("Last BLE error: %s\n", b.lastError);
 }
 
+// ---------- Machine-readable report (Home Assistant) ----------
+// Three lines of key=value pairs, one mesh message each, so a lost message only loses its own keys.
+// Ages are in seconds; a missing reading is "-". Documented in README.md (the `ha` command).
+
+static void haAge(Text &t, const char *key, bool valid, uint32_t now, uint32_t at)
+{
+    if (valid)
+        t.add(" %s=%u", key, (unsigned)((now - at) / 1000));
+    else
+        t.add(" %s=-", key);
+}
+
+static const char *haHeaterState(const State &s, uint32_t now)
+{
+    if (!s.heater.valid)
+        return "none";
+    if (now - s.heater.at > HEATER_SILENT_MS)
+        return "silent";
+    const HeaterPacket &h = s.heater.value;
+    if (h.link == HEATER_LINK_RELEASED)
+        return "released";
+    if (h.link != HEATER_LINK_OK)
+        return "nolink";
+    if (h.mode == HEATER_MODE_IGNITION_FAILED)
+        return "ignfail";
+    switch (h.state) {
+    case HEATER_STATE_OFF:
+        return "off";
+    case HEATER_STATE_COOLDOWN:
+    case HEATER_STATE_COOLDOWN_STARTING:
+    case HEATER_STATE_COOLDOWN_RECEIVED:
+        return "cooldown";
+    case HEATER_STATE_IGNITION_RECEIVED:
+    case HEATER_STATE_IGNITION_STARTING:
+    case HEATER_STATE_IGNITING:
+        return "igniting";
+    case HEATER_STATE_RUNNING:
+        return "running";
+    case HEATER_STATE_HEATING:
+        return "heating";
+    case HEATER_STATE_ERROR:
+        return "error";
+    default:
+        return "unknown";
+    }
+}
+
+static const char *haRunState(int16_t rs)
+{
+    switch (rs) {
+    case HEATER_RUN_IDLE:
+        return "waiting";
+    case HEATER_RUN_STARTING:
+        return "starting";
+    case HEATER_RUN_RUNNING:
+        return "running";
+    case HEATER_RUN_STOPPING:
+        return "stopping";
+    case HEATER_RUN_DONE:
+        return "done";
+    case HEATER_RUN_SKIPPED_LOW_BATTERY:
+        return "skipped";
+    case HEATER_RUN_FAILED:
+        return "failed";
+    default:
+        return "unknown";
+    }
+}
+
+static void haReport(Text &t, const State &s, uint32_t now)
+{
+    char a[12], b[12], c[12];
+
+    // ha1: ignition, house battery, attitude
+    t.add("ha1 ign=%d", ignitionOn(s, now) ? 1 : 0);
+    if (s.battery.valid) {
+        const BmsPacket &bp = s.battery.value;
+        t.add(" v=%s a=%s soc=%d bt=%s", fixed(bp.volts, 2, a, sizeof a), fixed(bp.amps, 2, b, sizeof b), bp.soc_percent,
+              fixed(bp.temp, 1, c, sizeof c));
+    } else {
+        t.add(" v=- a=- soc=- bt=-");
+    }
+    haAge(t, "ba", s.battery.valid, now, s.battery.at);
+    if (s.attitude.valid)
+        t.add(" p=%s r=%s", fixed(s.attitude.pitch / 10, 1, a, sizeof a), fixed(s.attitude.roll / 10, 1, b, sizeof b));
+    else
+        t.add(" p=- r=-");
+    haAge(t, "ga", s.attitude.valid, now, s.attitude.at);
+    t.add("\n");
+
+    // ha2: heater and morning run
+    const HeaterPacket &h = s.heater.value;
+    bool live = s.heater.valid && now - s.heater.at <= HEATER_SILENT_MS;
+    bool linkOk = live && h.link == HEATER_LINK_OK;
+    t.add("ha2 h=%s", haHeaterState(s, now));
+    if (linkOk)
+        t.add(" hm=%s hs=%d hx=%s hc=%s", h.mode == HEATER_MODE_THERMOSTAT ? "temp" : "level", h.setting,
+              fixed(h.case_temp, 1, a, sizeof a), fixed(h.cabin_temp, 1, b, sizeof b));
+    else
+        t.add(" hm=- hs=- hx=- hc=-");
+    haAge(t, "ha", s.heater.valid, now, s.heater.at);
+    if (live)
+        t.add(" ma=%02d:%02d mon=%d mr=%s", h.run_at / 60, h.run_at % 60, h.run_armed ? 1 : 0, haRunState(h.run_state));
+    else
+        t.add(" ma=- mon=- mr=-");
+    t.add("\n");
+
+    // ha3: tyres (bar, by wheel) and GPS
+    t.add("ha3");
+    bool anyTyre = false;
+    uint32_t oldest = now;
+    for (int i = 0; i < CarHubVehicle::TPMS_COUNT; i++) {
+        const Tyre &ty = s.tyres[i];
+        char key[4];
+        snprintf(key, sizeof key, "%s", CarHubVehicle::TPMS_WHEELS[i]);
+        for (char *k = key; *k; k++)
+            *k = tolower((unsigned char)*k);
+        if (!ty.valid) {
+            t.add(" %s=-", key);
+            continue;
+        }
+        anyTyre = true;
+        if ((int32_t)(ty.at - oldest) < 0)
+            oldest = ty.at;
+        t.add(" %s=%s", key, fixed((int32_t)(ty.pressure / 1000), 2, a, sizeof a));
+    }
+    haAge(t, "ta", anyTyre, now, oldest);
+    if (localPosition.latitude_i != 0 || localPosition.longitude_i != 0) {
+        t.add(" lat=%.5f lon=%.5f", localPosition.latitude_i * 1e-7, localPosition.longitude_i * 1e-7);
+        uint32_t nowEpoch = getTime();
+        if (localPosition.time && nowEpoch >= localPosition.time)
+            t.add(" la=%u", (unsigned)(nowEpoch - localPosition.time));
+        else
+            t.add(" la=-");
+    } else {
+        t.add(" lat=- lon=- la=-");
+    }
+    t.add("\n");
+}
+
 // ---------- Authorization ----------
 
 static bool isAdminKey(const uint8_t *key)
@@ -451,7 +591,8 @@ static const char *HELP = "CarHub commands:\n"
                           "s(tatus), bat, heat, gyro, tyres, pos, hub\n"
                           "heat on|off, heat level 1-6, heat temp <C>\n"
                           "morning HH:MM|on|off\n"
-                          "tyres scan, alerts on|off";
+                          "tyres scan, alerts on|off\n"
+                          "ha (machine-readable status)";
 
 static bool parseInt(const char *s, int &out)
 {
@@ -491,6 +632,8 @@ void CarHubModule::handleCommand(NodeNum from, char *text)
         gyroLine(t, s, now);
         tyresLine(t, s, now);
         positionLine(t, false);
+    } else if (!strcmp(cmd, "ha")) {
+        haReport(t, s, now);
     } else if (!strcmp(cmd, "bat") || !strcmp(cmd, "battery")) {
         batteryLine(t, s, now, true);
     } else if (!strcmp(cmd, "gyro")) {

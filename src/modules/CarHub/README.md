@@ -29,8 +29,34 @@ Accepted only as PKI-encrypted direct messages from a node whose public key is o
 | `pos` | GPS position with a map link |
 | `hub` | Uptime, memory, ESP-NOW and BLE counters, when each connector was last heard, the last BLE error |
 | `alerts on`, `alerts off` | Turns the alerts on / off (until the next restart) |
+| `ha` | The status as key=value pairs for Home Assistant (below) |
 
 Every value carries its age (`now`, `45s`, `12m`, `3h`), so stale readings are obvious. Replies are split into messages of at most 120 characters: on the bench, single long messages (over 1.5 s on air) were sometimes lost.
+
+### `ha`: machine-readable status
+
+Three lines, `ha1`, `ha2`, `ha3`, of space-separated `key=value` pairs. Lines are packed into as few mesh messages as fit, so a parser splits each message on whitespace and keeps every token with an `=`; a lost message only loses its own keys. Ages are in seconds; a missing value is `-`.
+
+| Line | Key | Value |
+| --- | --- | --- |
+| `ha1` | `ign` | `1` if an ignition-powered connector was heard in the last 30 s |
+| | `v`, `a`, `soc`, `bt` | House battery volts, amps (negative = discharging), state of charge %, temperature °C |
+| | `ba` | Age of the battery reading |
+| | `p`, `r`, `ga` | Pitch and roll in degrees, their age |
+| `ha2` | `h` | Heater `off`, `igniting`, `running`, `heating`, `cooldown`, `error`, `ignfail`; or the link: `nolink` (connector can't reach the heater), `released` (left free for the phone app), `silent` (connector not heard for 60 s), `none` (never heard) |
+| | `hm`, `hs` | Mode `level` or `temp`, setting (level 1-6 or °C) |
+| | `hx`, `hc` | Case and cabin temperature °C |
+| | `ha` | Age of the heater connector's last packet |
+| | `ma`, `mon`, `mr` | Morning run time HH:MM, armed `1`/`0`, run state `waiting`, `starting`, `running`, `stopping`, `done`, `skipped` (low battery), `failed` |
+| `ha3` | `fl`, `fr`, `rl`, `rr` | Tyre pressures in bar (wheel names from `CarHubVehicle.h`, lower case) |
+| | `ta` | Age of the oldest tyre reading |
+| | `lat`, `lon`, `la` | GPS position, age of the fix |
+
+```
+ha1 ign=0 v=13.21 a=-0.85 soc=78 bt=6.5 ba=34 p=1.2 r=-0.4 ga=412
+ha2 h=off hm=level hs=3 hx=5.0 hc=4.5 ha=2 ma=07:00 mon=1 mr=waiting
+ha3 fl=2.31 fr=2.29 rl=2.35 rr=2.30 ta=1800 lat=52.23110 lon=21.01230 la=12
+```
 
 ## Build
 
