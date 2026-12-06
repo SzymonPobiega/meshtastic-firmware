@@ -98,6 +98,9 @@ static bool shouldReleaseBluetoothMemory()
 #ifdef CARHUB
     return false; // the CarHub module uses BLE as a central
 #endif
+#ifdef VOLVOHUB
+    return true; // no BLE at all on the VolvoHub: the memory goes to Wi-Fi (ESP-NOW)
+#endif
     // Paxcounter disables the Meshtastic BLE service, but libpax still needs the
     // ESP32 BLE controller memory for scanning.
     if (isPaxcounterActiveForBoot()) {
@@ -127,6 +130,10 @@ void setBluetoothEnable(bool enable)
 {
 #ifdef CARHUB
     // No phone link on the car node: the CarHub module owns BLE (both at once abort NimBLE)
+    return;
+#endif
+#ifdef VOLVOHUB
+    // No phone link on the Volvo node: without PSRAM, NimBLE and ESP-NOW (Wi-Fi) do not both fit
     return;
 #endif
     if (enable && bluetoothMemoryReleased) {
