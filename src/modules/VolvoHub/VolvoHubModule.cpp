@@ -293,6 +293,108 @@ static void hubReport(Text &t, const State &s, uint32_t now, bool espNowUp)
     t.add("\n");
 }
 
+// ---------- Machine-readable report (Home Assistant) ----------
+// Three lines of key=value pairs, packed into as few mesh messages as fit, so a lost message only
+// loses its own keys. Keys shared with the Toyota's CarHub mean the same. Ages are in seconds; a
+// missing reading is "-". Answered from the cached readings: it never wakes the boards.
+// Documented in README.md (the `ha` command).
+
+static void haAge(Text &t, const char *key, bool valid, uint32_t now, uint32_t at)
+{
+    if (valid)
+        t.add(" %s=%u", key, (unsigned)((now - at) / 1000));
+    else
+        t.add(" %s=-", key);
+}
+
+static void haCv(Text &t, const char *key, bool valid, int16_t value)
+{
+    char b[12];
+    if (valid && value != REDARC_NA)
+        t.add(" %s=%s", key, fixed(value, 2, b, sizeof b));
+    else
+        t.add(" %s=-", key);
+}
+
+static int zoneMask(int16_t z1, int16_t z2, int16_t z3, int16_t z4)
+{
+    return (z1 ? 1 : 0) | (z2 ? 2 : 0) | (z3 ? 4 : 0) | (z4 ? 8 : 0);
+}
+
+static void haReport(Text &t, const State &s, uint32_t now)
+{
+    char a[12], b[12], c[12];
+
+    // ha1: board power, house battery, attitude
+    bool external = externallyPowered(s, now);
+    t.add("ha1 ign=%d pw=%s", external ? 1 : 0,
+          PowerRelay::isOn() ? (PowerRelay::held() ? "held" : "woken") : external ? "ext" : "off");
+    if (s.battery.valid) {
+        const BmsPacket &bp = s.battery.value;
+        t.add(" v=%s a=%s soc=%d bt=%s", fixed(bp.volts, 2, a, sizeof a), fixed(bp.amps, 2, b, sizeof b), bp.soc_percent,
+              fixed(bp.temp, 1, c, sizeof c));
+    } else {
+        t.add(" v=- a=- soc=- bt=-");
+    }
+    haAge(t, "ba", s.battery.valid, now, s.battery.at);
+    if (s.attitude.valid)
+        t.add(" p=%s r=%s", fixed(s.attitude.value.pitch_deg / 10, 1, a, sizeof a),
+              fixed(s.attitude.value.roll_deg / 10, 1, b, sizeof b));
+    else
+        t.add(" p=- r=-");
+    haAge(t, "ga", s.attitude.valid, now, s.attitude.at);
+    t.add("\n");
+
+    // ha2: REDARC charger, 24 V current sensor, lights (zone bitmasks: 1 = zone 1 ... 8 = zone 4)
+    const RedarcPacket &rd = s.redarc.value;
+    if (s.redarc.valid)
+        t.add("ha2 cs=%d", rd.stage);
+    else
+        t.add("ha2 cs=-");
+    haCv(t, "cv", s.redarc.valid, rd.out_cv);
+    haCv(t, "ca", s.redarc.valid, rd.out_ca);
+    haCv(t, "da", s.redarc.valid, rd.dc_in_ca);
+    haCv(t, "sa", s.redarc.valid, rd.solar_ca);
+    haAge(t, "ra", s.redarc.valid, now, s.redarc.at);
+    if (s.current.valid)
+        t.add(" xa=%s xv=%s", fixed(s.current.value.deci_amps, 1, a, sizeof a), fixed(s.current.value.deci_volts, 1, b, sizeof b));
+    else
+        t.add(" xa=- xv=-");
+    if (s.lights.valid)
+        t.add(" li=%d", zoneMask(s.lights.value.zone1, s.lights.value.zone2, s.lights.value.zone3, s.lights.value.zone4));
+    else
+        t.add(" li=-");
+    haAge(t, "lia", s.lights.valid, now, s.lights.at);
+    if (s.work.valid)
+        t.add(" lo=%d", zoneMask(s.work.value.relay1, s.work.value.relay2, s.work.value.relay3, s.work.value.relay4));
+    else
+        t.add(" lo=-");
+    haAge(t, "loa", s.work.valid, now, s.work.at);
+    t.add("\n");
+
+    // ha3: tyres (bar, by wheel)
+    t.add("ha3");
+    bool anyTyre = false;
+    uint32_t oldest = now;
+    for (int i = 0; i < VolvoHubVehicle::TPMS_COUNT; i++) {
+        const Tyre &ty = s.tyres[i];
+        char key[4];
+        snprintf(key, sizeof key, "%s", VolvoHubVehicle::TPMS_WHEELS[i]);
+        for (char *k = key; *k; k++)
+            *k = tolower((unsigned char)*k);
+        if (!ty.valid) {
+            t.add(" %s=-", key);
+            continue;
+        }
+        anyTyre = true;
+        if ((int32_t)(ty.at - oldest) < 0)
+            oldest = ty.at;
+        t.add(" %s=%s", key, fixed((int32_t)(ty.pressure / 1000), 2, a, sizeof a));
+    }
+    haAge(t, "ta", anyTyre, now, oldest);
+    t.add("\n");
+}
+
 // ---------- Authorization ----------
 
 static bool isAdminKey(const uint8_t *key)
@@ -557,7 +659,8 @@ static const char *HELP = "VolvoHub commands:\n"
                           "s(tatus), bat, gyro, tyres, lights, hub\n"
                           "light 1-4 on|off (inside), work 1-4 on|off (outside)\n"
                           "wake [min], power on [min]|off\n"
-                          "schedule [every-min for-min], alerts on|off";
+                          "schedule [every-min for-min], alerts on|off\n"
+                          "ha (machine-readable status)";
 
 static bool parseInt(const char *s, int &out)
 {
@@ -664,6 +767,8 @@ void VolvoHubModule::handleCommand(NodeNum from, char *text)
         }
         t.add("Wake every %um for %um, next in %s\n", (unsigned)PowerRelay::scheduleEveryMin(),
               (unsigned)PowerRelay::scheduleForMin(), duration(PowerRelay::nextWakeInMs(now)));
+    } else if (!strcmp(cmd, "ha")) {
+        haReport(t, s, now);
     } else if (!strcmp(cmd, "hub")) {
         hubReport(t, s, now, espNowUp);
     } else if (!strcmp(cmd, "alerts")) {

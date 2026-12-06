@@ -30,8 +30,34 @@ Accepted only as PKI-encrypted direct messages from a node whose public key is o
 | `schedule [every for]` | Shows or sets the periodic wake, in minutes (until restart) |
 | `hub` | Uptime, memory, ESP-NOW counter, relay, schedule, when each board was last heard |
 | `alerts on\|off` | Turns the alerts on / off (until the next restart) |
+| `ha` | The status as key=value pairs for Home Assistant (below). Never wakes the boards |
 
 Replies are split into messages of at most 120 characters, as on the CarHub.
+
+### `ha`: machine-readable status
+
+Three lines, `ha1`, `ha2`, `ha3`, of space-separated `key=value` pairs, packed into as few mesh messages as fit; a parser splits each message on whitespace and keeps every token with an `=`. Ages are in seconds; a missing value is `-`. Keys shared with the CarHub's `ha` mean the same. It answers from the cached readings at once and never wakes the boards. The Home Assistant package is `src/HomeAssistant/packages/volvo_hub.yaml` in the Tpms repo.
+
+| Line | Key | Value |
+| --- | --- | --- |
+| `ha1` | `ign` | `1` if the boards are powered by something other than the hub (ignition relay, control panel) |
+| | `pw` | Board power: `off`, `woken` (the hub's timed relay), `held` (`power on`), `ext` (as `ign`) |
+| | `v`, `a`, `soc`, `bt`, `ba` | House battery volts, amps (negative = discharging), state of charge %, temperature °C, age |
+| | `p`, `r`, `ga` | Pitch and roll in degrees, their age |
+| `ha2` | `cs` | REDARC stage number (0 not charging, 3 boost, 4 absorption, 7 float, ...: see `RedarcPacket`) |
+| | `cv`, `ca` | REDARC output volts, amps |
+| | `da`, `sa`, `ra` | REDARC DC input (alternator) amps, solar amps, age of the reading |
+| | `xa`, `xv` | 24 V side current sensor amps, volts |
+| | `li`, `lia` | Interior zones on, as a bitmask (1 = zone 1, 2 = zone 2, 4 = zone 3, 8 = zone 4), age |
+| | `lo`, `loa` | Exterior work lights on, same bitmask, age |
+| `ha3` | `fl`, `fr`, `ml`, `mr`, `rl`, `rr` | Tyre pressures in bar (front, mid, rear axle) |
+| | `ta` | Age of the oldest tyre reading |
+
+```
+ha1 ign=0 pw=off v=13.28 a=-0.92 soc=93 bt=1.0 ba=420 p=1.2 r=-0.4 ga=430
+ha2 cs=0 cv=13.30 ca=0.00 da=0.00 sa=0.00 ra=425 xa=- xv=- li=5 lo=0 lia=428 loa=431
+ha3 fl=1.63 fr=1.66 ml=1.70 mr=1.68 rl=1.75 rr=1.67 ta=900
+```
 
 ## Build
 
