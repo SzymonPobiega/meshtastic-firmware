@@ -17,11 +17,11 @@ VolvoHubModule *volvoHubModule;
 
 static const uint32_t SECOND = 1000, MINUTE = 60 * SECOND;
 static const uint32_t ALERTS_AFTER_BOOT_MS = 90 * SECOND;
-// Readings older than this make "status" wake the boards first
-static const uint32_t STALE_MS = 10 * MINUTE;
+// "fresh" with readings younger than this answers at once instead of waking the boards
+static const uint32_t STALE_MS = 2 * MINUTE;
 // How long the boards stay on for an on-demand wake
 static const uint32_t DEMAND_WAKE_MS = 5 * MINUTE;
-// "status" after a wake: reply when the power and gyro connectors have reported, or after this
+// "fresh" after a wake: reply when the power and gyro connectors have reported, or after this
 static const uint32_t STATUS_WAIT_MS = 75 * SECOND;
 // A light controller heard within this window is up; a command waits this long for it to boot
 static const uint32_t DEVICE_UP_MS = 10 * SECOND;
@@ -273,6 +273,8 @@ static void statusReport(Text &t, const State &s, uint32_t now)
     gyroLine(t, s, now);
     tyresLine(t, s, now);
     lightsLine(t, s, now);
+    if (!s.power.ever && !s.gyro.ever && !s.tpms.ever)
+        t.add("No readings yet: 'fresh' wakes the boards\n");
 }
 
 static void hubReport(Text &t, const State &s, uint32_t now, bool espNowUp)
@@ -413,7 +415,7 @@ static bool fromAdmin(const meshtastic_MeshPacket &mp)
 
 // ---------- Requests that wait for the boards ----------
 
-// "status" while the readings are stale: the boards are woken and the reply waits for them
+// "fresh" while the readings are stale: the boards are woken and the reply waits for them
 static const int MAX_WAITING = 4;
 static NodeNum statusWaiting[MAX_WAITING];
 static int statusWaitingCount = 0;
@@ -656,7 +658,8 @@ ProcessMessage VolvoHubModule::handleReceived(const meshtastic_MeshPacket &mp)
 // ---------- Commands ----------
 
 static const char *HELP = "VolvoHub commands:\n"
-                          "s(tatus), bat, gyro, tyres, lights, hub\n"
+                          "s(tatus): last readings, fresh: wakes the boards first\n"
+                          "bat, gyro, tyres, lights, hub\n"
                           "light 1-4 on|off (inside), work 1-4 on|off (outside)\n"
                           "wake [min], power on [min]|off\n"
                           "schedule [every-min for-min], alerts on|off\n"
@@ -695,6 +698,9 @@ void VolvoHubModule::handleCommand(NodeNum from, char *text)
     if (!strcmp(cmd, "help") || !strcmp(cmd, "?")) {
         t.add("%s", HELP);
     } else if (!strcmp(cmd, "s") || !strcmp(cmd, "status")) {
+        // The last stored readings, each with its age, at once (the boards are woken every 30 min)
+        statusReport(t, s, now);
+    } else if (!strcmp(cmd, "fresh")) {
         bool stale = !s.power.ever || now - s.power.at > STALE_MS;
         bool up = PowerRelay::isOn() || externallyPowered(s, now);
         if (stale && !up) {

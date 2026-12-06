@@ -6,7 +6,7 @@ It runs on a LilyGO T3 V1.6.1 (ESP32-PICO-D4, SX1276, 868 MHz), alongside the re
 
 ## What it does
 
-- **Power relay** on GPIO 13 (HIGH = on, like the VolvoControlPanel's GPIO 6). On 1 minute after boot, then every 30 minutes for 3 minutes (`schedule` changes this until the next restart). `status` with readings older than 10 minutes and light commands switch it on for 5 minutes; `wake` and `power on|off` switch it by hand.
+- **Power relay** on GPIO 13 (HIGH = on, like the VolvoControlPanel's GPIO 6). On 1 minute after boot, then every 30 minutes for 3 minutes (`schedule` changes this until the next restart). `fresh` and light commands switch it on for 5 minutes; `wake` and `power on|off` switch it by hand.
 - **ESP-NOW**, on the car's channel 1. Broadcasts it hears as they are: `BmsPacket`, `CurrentPacket`, `PowerStationPacket` (PowerConnector), `RedarcPacket` (RedarcConnector), `LightsStatusPacket` (Shelly connector), `WorkLightsStatusPacket` (work lights LilyGO). The TPMS and gyro connectors send to the VolvoMonitor by unicast, so they also send a copy to `Vehicle::CARHUB_MAC` (the T3's MAC, in the Tpms repo's `Volvo.hpp`). Light commands go out as `LightsSwitchPacket` to the Shelly connector and `WorkLightsSwitchPacket` to the work lights LilyGO, resent every 4 s until the controller's status broadcast confirms them.
 - **Text API**: direct messages to this node, answered with direct messages (below).
 - **Alerts** to the admin nodes as direct messages: boards powered or unpowered by something else (ignition relay, control panel), no board answering a wake, house battery under 20 %.
@@ -20,7 +20,8 @@ Accepted only as PKI-encrypted direct messages from a node whose public key is o
 | Command | Reply |
 | --- | --- |
 | `help` | The command list |
-| `s`, `status` | Board power, battery, charger, attitude, tyres, lights, each with its age. With readings older than 10 min it wakes the boards first and answers when the power and gyro connectors have reported (at most 75 s) |
+| `s`, `status` | Board power, battery, charger, attitude, tyres, lights: the last stored readings, each with its age, at once (the scheduled wakes keep them at most 30 min old). Never wakes the boards. The readings are kept in memory, so they are gone after a restart until the next wake |
+| `fresh` | The same, with current readings: with readings older than 2 min it wakes the boards for 5 min and answers when the power and gyro connectors have reported (at most 75 s) |
 | `bat` | Battery in detail, REDARC (DC in, solar, output), 24 V current sensor, R600 |
 | `gyro`, `tyres`, `lights` | One line each |
 | `light 1-4 on\|off` | Interior light zone (Shelly); the reply comes when the Shelly connector confirms |
