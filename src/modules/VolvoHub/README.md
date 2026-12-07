@@ -1,13 +1,13 @@
 # VolvoHub module
 
-The Volvo camper's always-on gateway between its ESP-NOW boards and the Meshtastic mesh, so the camper can be checked and its lights switched from a phone (through a Meshtastic node) over LoRa. The car side is described in [VOLVO.md](https://github.com/SzymonPobiega/Tpms/blob/master/VOLVO.md) of the Tpms repo.
+The Volvo camper's always-on gateway between its ESP-NOW boards and the Meshtastic mesh, so the camper can be checked and its lights switched from a phone (through a Meshtastic node) over LoRa. The car side is described in [VOLVO.md](https://github.com/SzymonPobiega/esp32-car/blob/master/VOLVO.md) of the esp32-car repo.
 
 It runs on a LilyGO T3 V1.6.1 (ESP32-PICO-D4, SX1276, 868 MHz), alongside the rest of Meshtastic. It is the Volvo's counterpart of the Toyota's [CarHub](../CarHub/README.md), with one difference: it uses no BLE. The connectors in the Volvo sit behind a relay; the hub switches that relay on to get readings, instead of reading the sensors itself.
 
 ## What it does
 
 - **Power relay** on GPIO 13 (HIGH = on, like the VolvoControlPanel's GPIO 6). On 1 minute after boot, then every 30 minutes for 3 minutes (`schedule` changes this until the next restart). `fresh` and light commands switch it on for 5 minutes; `wake` and `power on|off` switch it by hand.
-- **ESP-NOW**, on the car's channel 1. Broadcasts it hears as they are: `BmsPacket`, `CurrentPacket`, `PowerStationPacket` (PowerConnector), `RedarcPacket` (RedarcConnector), `LightsStatusPacket` (Shelly connector), `WorkLightsStatusPacket` (work lights LilyGO). The TPMS and gyro connectors send to the VolvoMonitor by unicast, so they also send a copy to `Vehicle::CARHUB_MAC` (the T3's MAC, in the Tpms repo's `Volvo.hpp`). Light commands go out as `LightsSwitchPacket` to the Shelly connector and `WorkLightsSwitchPacket` to the work lights LilyGO, resent every 4 s until the controller's status broadcast confirms them.
+- **ESP-NOW**, on the car's channel 1. Broadcasts it hears as they are: `BmsPacket`, `CurrentPacket`, `PowerStationPacket` (PowerConnector), `RedarcPacket` (RedarcConnector), `LightsStatusPacket` (Shelly connector), `WorkLightsStatusPacket` (work lights LilyGO). The TPMS and gyro connectors send to the VolvoMonitor by unicast, so they also send a copy to `Vehicle::CARHUB_MAC` (the T3's MAC, in the esp32-car repo's `Volvo.hpp`). Light commands go out as `LightsSwitchPacket` to the Shelly connector and `WorkLightsSwitchPacket` to the work lights LilyGO, resent every 4 s until the controller's status broadcast confirms them.
 - **Text API**: direct messages to this node, answered with direct messages (below).
 - **Alerts** to the admin nodes as direct messages: boards powered or unpowered by something else (ignition relay, control panel), no board answering a wake, house battery under 20 %.
 
@@ -37,7 +37,7 @@ Replies are split into messages of at most 120 characters, as on the CarHub.
 
 ### `ha`: machine-readable status
 
-Three lines, `ha1`, `ha2`, `ha3`, of space-separated `key=value` pairs, packed into as few mesh messages as fit; a parser splits each message on whitespace and keeps every token with an `=`. Ages are in seconds; a missing value is `-`. Keys shared with the CarHub's `ha` mean the same. It answers from the cached readings at once and never wakes the boards. The Home Assistant package is `src/HomeAssistant/packages/volvo_hub.yaml` in the Tpms repo.
+Three lines, `ha1`, `ha2`, `ha3`, of space-separated `key=value` pairs, packed into as few mesh messages as fit; a parser splits each message on whitespace and keeps every token with an `=`. Ages are in seconds; a missing value is `-`. Keys shared with the CarHub's `ha` mean the same. It answers from the cached readings at once and never wakes the boards. The Home Assistant package is `src/HomeAssistant/packages/volvo_hub.yaml` in the esp32-car repo.
 
 | Line | Key | Value |
 | --- | --- | --- |
@@ -73,13 +73,13 @@ pio run -e tlora-v2-1-1_6-volvohub -t upload --upload-port COM3
 - **Meshtastic's Bluetooth (the phone link) is off** and its memory is released to the heap. The T3 has no PSRAM: with both NimBLE and Wi-Fi (ESP-NOW) started, NimBLE aborts at init for lack of memory (seen 2026-12-06, a reboot loop). Configure the node over USB (`meshtastic --port COMx ...`) or remotely from an admin node; reach it from a phone over LoRa through another node.
 - **Meshtastic's Wi-Fi must stay off**: ESP-NOW uses the radio on the car's fixed channel.
 
-The vehicle profile (relay pin, light controller MACs, TPMS IDs) is in `VolvoHubVehicle.h`; the packet layouts come from `../CarHub/CarHubContracts.h`, a copy of `src/Shared/Contracts.hpp` from the Tpms repo. Keep both in sync with that repo.
+The vehicle profile (relay pin, light controller MACs, TPMS IDs) is in `VolvoHubVehicle.h`; the packet layouts come from `../CarHub/CarHubContracts.h`, a copy of `src/Shared/Contracts.hpp` from the esp32-car repo. Keep both in sync with that repo.
 
 ## Wiring
 
 T3 GPIO 13 drives the relay module's input. GPIO 13 is also the T3's SD slot chip select: keep the slot empty. Until the module starts (about a second after power-up) the pin floats, so give the relay input a pull-down if it must stay off during boot.
 
-On the bench, `src/RelayProbe` in the Tpms repo stands in for the relay: a spare ESP32 that logs its GPIO 34 (wired to the T3's GPIO 13, common ground).
+On the bench, `src/RelayProbe` in the esp32-car repo stands in for the relay: a spare ESP32 that logs its GPIO 34 (wired to the T3's GPIO 13, common ground).
 
 ## Setup
 

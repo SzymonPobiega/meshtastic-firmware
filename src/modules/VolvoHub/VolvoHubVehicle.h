@@ -1,5 +1,5 @@
 #pragma once
-// The Volvo's profile for the VolvoHub module. Values copied from github.com/SzymonPobiega/Tpms,
+// The Volvo's profile for the VolvoHub module. Values copied from github.com/SzymonPobiega/esp32-car,
 // src/Shared/Vehicles/Volvo.hpp (keep in sync).
 #include <stdint.h>
 
