@@ -1,6 +1,6 @@
 #pragma once
 // Vehicle profile of the CarHub module, chosen with -D CARHUB_VEHICLE_<NAME>. Values copied from
-// github.com/SzymonPobiega/Tpms, src/Shared/Vehicles/<Name>.hpp (keep in sync).
+// github.com/SzymonPobiega/esp32-car, src/Shared/Vehicles/<Name>.hpp (keep in sync).
 #include <stdint.h>
 
 namespace CarHubVehicle

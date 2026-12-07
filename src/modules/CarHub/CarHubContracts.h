@@ -1,4 +1,4 @@
-// Copied verbatim from github.com/SzymonPobiega/Tpms, src/Shared/Contracts.hpp: the ESP-NOW
+// Copied verbatim from github.com/SzymonPobiega/esp32-car, src/Shared/Contracts.hpp: the ESP-NOW
 // packets of the car's connectors. Keep in sync (the static_asserts at the end guard the sizes).
 #pragma once
 #include <stdint.h>

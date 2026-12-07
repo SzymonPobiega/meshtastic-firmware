@@ -1,6 +1,6 @@
 # CarHub module
 
-The car's always-on gateway between its ESP-NOW connectors and BLE sensors and the Meshtastic mesh, so the car can be checked and controlled from a phone (through a Meshtastic node such as a RAK WisMesh Tag) or Home Assistant, over LoRa. The car side is described in [TOYOTA.md](https://github.com/SzymonPobiega/Tpms/blob/master/TOYOTA.md) of the Tpms repo.
+The car's always-on gateway between its ESP-NOW connectors and BLE sensors and the Meshtastic mesh, so the car can be checked and controlled from a phone (through a Meshtastic node such as a RAK WisMesh Tag) or Home Assistant, over LoRa. The car side is described in [TOYOTA.md](https://github.com/SzymonPobiega/esp32-car/blob/master/TOYOTA.md) of the esp32-car repo.
 
 It runs on a LilyGO T-Beam (ESP32, 868 MHz), alongside the rest of Meshtastic.
 
@@ -69,7 +69,7 @@ pio run -e tbeam-carhub-toyota -t upload --upload-port COM30
 | Environment | Use |
 | --- | --- |
 | `tbeam-carhub-toyota` | The Toyota |
-| `tbeam-carhub-toyota-bench` | Desk testing: the heater connector and the BMS are replaced by a spare ESP32 running the bench rig, `src/CarHubRig` in the Tpms repo |
+| `tbeam-carhub-toyota-bench` | Desk testing: the heater connector and the BMS are replaced by a spare ESP32 running the bench rig, `src/CarHubRig` in the esp32-car repo |
 
 `carhub_base` in `variants/esp32/tbeam/platformio.ini` differs from the stock `tbeam` build in four ways, all needed:
 
@@ -78,7 +78,7 @@ pio run -e tbeam-carhub-toyota -t upload --upload-port COM30
 - **Meshtastic's own Bluetooth (the phone link) off**: `setBluetoothEnable()` is a no-op under `CARHUB`, and the BLE memory is not released (`main-esp32.cpp`). Starting both crashes NimBLE. Configure the node over USB (`meshtastic --port COMx ...`).
 - **Meshtastic's Wi-Fi must stay off**: ESP-NOW uses the radio on the car's fixed channel.
 
-The vehicle profile (connector and sensor addresses, TPMS IDs) is in `CarHubVehicle.h`; the packet layouts in `CarHubContracts.h` are a copy of `src/Shared/Contracts.hpp` from the Tpms repo. Keep both in sync with that repo.
+The vehicle profile (connector and sensor addresses, TPMS IDs) is in `CarHubVehicle.h`; the packet layouts in `CarHubContracts.h` are a copy of `src/Shared/Contracts.hpp` from the esp32-car repo. Keep both in sync with that repo.
 
 ## Setup
 
